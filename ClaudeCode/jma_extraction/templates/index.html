@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>府県天気概況</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --text: #1f2933;
+      --muted: #6b7785;
+      --accent: #1f6feb;
+      --border: #dde3ea;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+      line-height: 1.7;
+    }
+    header {
+      background: var(--accent);
+      color: #fff;
+      padding: 16px;
+    }
+    header h1 { margin: 0 auto; max-width: 960px; font-size: 1.4rem; }
+    main { max-width: 960px; margin: 0 auto; padding: 16px; }
+    form.search {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    form.search input[type="text"] {
+      flex: 1 1 220px;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 1rem;
+    }
+    form.search label { color: var(--muted); font-size: 0.9rem; }
+    form.search button {
+      padding: 8px 20px;
+      border: none;
+      border-radius: 6px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 1rem;
+      cursor: pointer;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    form.fetch button {
+      padding: 8px 20px;
+      border: 1px solid var(--accent);
+      border-radius: 6px;
+      background: #fff;
+      color: var(--accent);
+      font-size: 1rem;
+      cursor: pointer;
+    }
+    form.fetch button:disabled { opacity: 0.6; cursor: wait; }
+    .notice { padding: 10px 14px; border-radius: 6px; margin: 0 0 16px; }
+    .notice.ok { background: #e6f4ea; color: #1e6b34; }
+    .notice.warn { background: #fff4e0; color: #8a5300; }
+    .notice.error { background: #fde8e8; color: #a01d1d; }
+    .summary { color: var(--muted); font-size: 0.9rem; margin: 0; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+    .card h2 { margin: 0; font-size: 1.15rem; }
+    .meta { color: var(--muted); font-size: 0.85rem; margin: 2px 0 10px; }
+    .text { margin: 0; white-space: pre-wrap; word-break: break-word; }
+    .empty { text-align: center; color: var(--muted); padding: 40px 0; }
+  </style>
+</head>
+<body>
+  <header><h1>府県天気概況</h1></header>
+  <main>
+    <form class="search" method="get" action="/">
+      <input type="text" name="q" value="$keyword" placeholder="地域名・発表官署で絞り込み（例: 東京）">
+      <label><input type="checkbox" name="all" value="1" $all_checked> 過去の発表も表示</label>
+      <button type="submit">検索</button>
+    </form>
+    $notice
+    <div class="toolbar">
+      <p class="summary">$summary</p>
+      <form class="fetch" method="post" action="/fetch">
+        <input type="hidden" name="q" value="$keyword">
+        <input type="hidden" name="all" value="$all_value">
+        <button type="submit">最新データを取得</button>
+      </form>
+    </div>
+    $cards
+  </main>
+  <script>
+    // 取得には数秒かかるため、実行中はボタンを無効にして二重送信を防ぐ
+    document.querySelector("form.fetch").addEventListener("submit", function (e) {
+      var button = e.target.querySelector("button");
+      button.disabled = true;
+      button.textContent = "取得中…";
+    });
+  </script>
+</body>
+</html>

@@ -1,18 +1,19 @@
 """気象庁 防災情報XML（高頻度・定時フィード）から最新の府県天気概況を抽出する。
 
 使い方:
-    python jma_weather_overview.py              # 全国の最新の天気概況を out フォルダにCSV出力
+    python jma_weather_overview.py              # 全国の最新の天気概況をデータベースに登録
     python jma_weather_overview.py 東京 大阪     # 発表官署名・対象地域名で絞り込み
     python jma_weather_overview.py --list       # 取得できる発表官署の一覧を表示
 
-CSVはスクリプトと同じ階層の out フォルダに
-weather_overview_YYYYMMDD_HHMMSS.csv という名前で保存される。
+取得結果はスクリプトと同じ階層の out フォルダにある SQLite データベース
+weather_overview.db の weather_overview テーブルに登録される。
+同じ発表官署・発表日時のデータは重複登録しない。
 """
 
 from __future__ import annotations
 
 import argparse
-import csv
+import sqlite3
 import sys
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -24,8 +25,20 @@ from pathlib import Path
 FEED_URL = "https://www.data.jma.go.jp/developer/xml/feed/regular.xml"
 TARGET_TITLE = "府県天気概況"
 JST = timezone(timedelta(hours=9))
-CSV_HEADER = ["発表日時", "対象地域", "発表官署", "天気概況"]
 OUT_DIR = Path(__file__).resolve().parent / "out"
+DB_PATH = OUT_DIR / "weather_overview.db"
+
+CREATE_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS weather_overview (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    report_time TEXT NOT NULL,  -- 発表日時（ISO 8601, JST）
+    area        TEXT NOT NULL,  -- 対象地域
+    office      TEXT NOT NULL,  -- 発表官署
+    text        TEXT NOT NULL,  -- 天気概況
+    fetched_at  TEXT NOT NULL,  -- 取得日時（ISO 8601, JST）
+    UNIQUE (office, report_time)
+)
+"""
 
 NS = {
     "atom": "http://www.w3.org/2005/Atom",
@@ -91,8 +104,42 @@ def fetch_overview(entry: FeedEntry) -> Overview:
     )
 
 
+def collect_overviews(
+    entries: list[FeedEntry], keywords: list[str] | None = None
+) -> tuple[list[Overview], list[str]]:
+    """各発表官署の詳細XMLを取得し、(天気概況の一覧, エラーメッセージの一覧) を返す。"""
+    # 対象地域名（例: 「東京都」）でも絞り込めるよう、詳細XMLは並列でまとめて取得する
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [(entry, pool.submit(fetch_overview, entry)) for entry in entries]
+
+    overviews: list[Overview] = []
+    errors: list[str] = []
+    for entry, future in futures:
+        try:
+            ov = future.result()
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"[{entry.office}] 詳細の取得に失敗しました: {e}")
+            continue
+        if keywords and not any(k in ov.office or k in ov.area for k in keywords):
+            continue
+        overviews.append(ov)
+    return overviews, errors
+
+
+def fetch_and_save() -> tuple[int, int, list[str]]:
+    """全国の最新の天気概況を取得してデータベースに登録する。
+
+    (新規登録件数, 取得件数, 詳細取得に失敗したエラーメッセージ) を返す。
+    フィードの取得やデータベース登録に失敗した場合は例外を送出する。
+    """
+    entries = latest_entries(fetch_xml(FEED_URL))
+    overviews, errors = collect_overviews(entries)
+    inserted = save_to_db(overviews) if overviews else 0
+    return inserted, len(overviews), errors
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="気象庁XMLから最新の府県天気概況を表示します。")
+    parser = argparse.ArgumentParser(description="気象庁XMLから最新の府県天気概況を取得してデータベースに登録します。")
     parser.add_argument("keywords", nargs="*", help="発表官署名・地域名の絞り込みキーワード（部分一致）")
     parser.add_argument("--list", action="store_true", help="発表官署の一覧のみ表示")
     args = parser.parse_args()
@@ -108,41 +155,45 @@ def main() -> int:
             print(f"{e.updated:%Y-%m-%d %H:%M}  {e.office}")
         return 0
 
-    # 対象地域名（例: 「東京都」）でも絞り込めるよう、詳細XMLは並列でまとめて取得する
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = [(entry, pool.submit(fetch_overview, entry)) for entry in entries]
-
-    overviews: list[Overview] = []
-    for entry, future in futures:
-        try:
-            ov = future.result()
-        except Exception as e:  # noqa: BLE001
-            print(f"[{entry.office}] 詳細の取得に失敗しました: {e}", file=sys.stderr)
-            continue
-        if args.keywords and not any(k in ov.office or k in ov.area for k in args.keywords):
-            continue
-        overviews.append(ov)
+    overviews, errors = collect_overviews(entries, args.keywords)
+    for message in errors:
+        print(message, file=sys.stderr)
 
     if not overviews:
         print("該当する天気概況が見つかりませんでした。", file=sys.stderr)
         return 1
 
-    path = write_csv(overviews)
-    print(f"{len(overviews)}件を {path} に出力しました。")
+    try:
+        inserted = save_to_db(overviews)
+    except sqlite3.Error as e:
+        print(f"データベースへの登録に失敗しました: {e}", file=sys.stderr)
+        return 1
+    skipped = len(overviews) - inserted
+    print(f"{inserted}件を {DB_PATH} に登録しました（登録済みのためスキップ: {skipped}件）。")
     return 0
 
 
-def write_csv(overviews: list[Overview]) -> Path:
-    """out フォルダに実行日時入りのファイル名でCSVを保存し、そのパスを返す。"""
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    path = OUT_DIR / f"weather_overview_{datetime.now(JST):%Y%m%d_%H%M%S}.csv"
-    # Excelで開いても文字化けしないようBOM付きUTF-8で保存する
-    with path.open("w", encoding="utf-8-sig", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(CSV_HEADER)
-        for ov in overviews:
-            writer.writerow([ov.report_time.isoformat(), ov.area, ov.office, ov.text])
-    return path
+def save_to_db(overviews: list[Overview], db_path: Path = DB_PATH) -> int:
+    """天気概況を SQLite に登録し、新規に登録した件数を返す。
+
+    発表官署と発表日時が同じデータが既にある場合は登録しない。
+    """
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    fetched_at = datetime.now(JST).isoformat(timespec="seconds")
+    rows = [(ov.report_time.isoformat(), ov.area, ov.office, ov.text, fetched_at) for ov in overviews]
+    conn = sqlite3.connect(db_path)
+    try:
+        with conn:  # 正常終了でコミット、例外時はロールバック
+            conn.execute(CREATE_TABLE_SQL)
+            before = conn.total_changes
+            conn.executemany(
+                "INSERT OR IGNORE INTO weather_overview"
+                " (report_time, area, office, text, fetched_at) VALUES (?, ?, ?, ?, ?)",
+                rows,
+            )
+            return conn.total_changes - before
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":
