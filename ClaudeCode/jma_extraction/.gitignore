@@ -1,0 +1,5 @@
+# Python のキャッシュ
+__pycache__/
+
+# 実行時に作成される SQLite データベース
+out/*.db
