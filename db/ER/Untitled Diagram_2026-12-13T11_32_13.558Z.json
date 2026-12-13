@@ -1,0 +1,63 @@
+{
+  "tables": [
+    {
+      "id": "HDnQ3j6Me1BVttLHONWOH",
+      "name": "user",
+      "x": -771.9999389648438,
+      "y": -385.9999694824219,
+      "locked": false,
+      "fields": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "default": "",
+          "check": "",
+          "primary": true,
+          "unique": false,
+          "unsigned": true,
+          "notNull": true,
+          "increment": true,
+          "comment": "",
+          "id": "tTy7AU9O5NdtFI2EMsltZ"
+        },
+        {
+          "id": "SFL1fnp6HlmWUrt12Wewf",
+          "name": "username",
+          "type": "VARCHAR",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": "",
+          "size": 255
+        },
+        {
+          "id": "dTAoLMbSojbfb__foDOiX",
+          "name": "password",
+          "type": "VARCHAR",
+          "default": "",
+          "check": "",
+          "primary": false,
+          "unique": false,
+          "notNull": false,
+          "increment": false,
+          "comment": "",
+          "size": 255
+        }
+      ],
+      "comment": "",
+      "indices": [],
+      "uniqueConstraints": [],
+      "color": "#175e7a",
+      "collapsed": false
+    }
+  ],
+  "relationships": [],
+  "notes": [],
+  "subjectAreas": [],
+  "views": [],
+  "database": "sqlite",
+  "title": "Untitled Diagram"
+}
